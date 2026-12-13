@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/MyBill.Domain/MyBill.Domain.csproj" />
+  <Project Path="src/MyBill.Application/MyBill.Application.csproj" />
+  <Project Path="src/MyBill.Infrastructure/MyBill.Infrastructure.csproj" />
+  <Project Path="src/MyBill.Api/MyBill.Api.csproj" />
+  <Project Path="src/MyBill.Blazor/MyBill.Blazor.csproj" />
+</Solution>

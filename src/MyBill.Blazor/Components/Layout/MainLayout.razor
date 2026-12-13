@@ -1,0 +1,70 @@
+
+@inherits LayoutComponentBase
+
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brandmark">M</span>
+            <span>my<span class="blue">bill</span></span>
+        </div>
+
+        <div class="nav-label">WORKSPACE</div>
+        <NavLink href="/" Match="NavLinkMatch.All">◫　Overview</NavLink>
+
+        <div class="nav-label">PRE-BILLING</div>
+        <NavLink href="/documents">▤　Quotations & Orders</NavLink>
+
+        <div class="nav-label">BILLING & RETURNS</div>
+        <NavLink href="/documents">▧　Sales Invoices</NavLink>
+        <NavLink href="/documents">▧　Purchase Bills</NavLink>
+        <NavLink href="/documents">↶　Returns & Credit Notes</NavLink>
+
+        <div class="nav-label">INVENTORY</div>
+        <NavLink href="/items">▦　Items & Stock</NavLink>
+        <NavLink href="/items">⇅　Stock Ledger</NavLink>
+
+        <div class="nav-label">ACCOUNTING & REPORTS</div>
+        <NavLink href="/accounts">◎　Chart of Accounts</NavLink>
+        <NavLink href="/parties">♧　Parties</NavLink>
+        <NavLink href="/reports">▥　Financial Reports</NavLink>
+
+        <div class="nav-label">ADMINISTRATION</div>
+        <NavLink href="/tenants">⌂　Tenants</NavLink>
+        <NavLink href="/audit">◷　Audit Log</NavLink>
+
+        <div class="sidebar-bottom">
+            Phase 1 · Multi-tenant<br />
+            <small>mybill.jasptechpulse.com</small>
+        </div>
+    </aside>
+
+    <main>
+        <header class="topbar">
+            <div class="crumb">
+                Workspace <span>/</span> <b>Overview</b>
+            </div>
+
+            <div class="top-actions">
+                <div class="tenant-chip">
+                    ●　JEC <small>Jyoti Electric Centre</small>
+                </div>
+
+                <button class="primary"
+                        @onclick='() => Nav.NavigateTo("/documents")'>
+                    ＋ New Invoice
+                </button>
+
+                <div class="avatar">GA</div>
+            </div>
+        </header>
+
+        <section class="content">
+            @Body
+        </section>
+    </main>
+</div>
+
+@code {
+    [Inject]
+    NavigationManager Nav { get; set; } = default!;
+}
