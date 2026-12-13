@@ -1,0 +1,71 @@
+@page "/stock"
+@page "/reports"
+@page "/audit"
+@inject ApiSession Session
+@inject NavigationManager Nav
+@implements IDisposable
+<PageTitle>@title - MyBill</PageTitle>
+<div class="page-head"><div><h1>@title</h1><p>@description</p></div></div>
+@if (error is not null) { <div class="error" role="alert">@error</div> }
+<div class="panel table-wrap">
+@if (loading) { <p>Loading...</p> }
+else if (section == "stock")
+{
+    @if (stock.Count == 0) { <p>No stock movements found.</p> }
+    else { <table><thead><tr><th>DATE</th><th>ITEM ID</th><th>TYPE</th><th>QUANTITY</th><th>REFERENCE</th></tr></thead><tbody>
+    @foreach (var entry in stock) { <tr><td>@entry.CreatedAtUtc.ToString("g") UTC</td><td>@entry.ItemId</td><td>@entry.MovementType</td><td>@entry.QuantityDelta</td><td>@entry.ReferenceNumber</td></tr> }
+    </tbody></table> }
+}
+else if (section == "reports")
+{
+    @if (balances.Count == 0) { <p>No journal entries found.</p> }
+    else { <table><thead><tr><th>ACCOUNT</th><th>DEBIT</th><th>CREDIT</th><th>BALANCE</th></tr></thead><tbody>
+    @foreach (var row in balances) { <tr><td>@row.AccountName</td><td>@row.Debit.ToString("N2")</td><td>@row.Credit.ToString("N2")</td><td>@row.Balance.ToString("N2")</td></tr> }
+    </tbody></table> }
+}
+else if (section == "audit")
+{
+    @if (audit.Count == 0) { <p>No audit events found.</p> }
+    else { <table><thead><tr><th>DATE</th><th>USER</th><th>ACTION</th><th>ENTITY</th><th>ID</th></tr></thead><tbody>
+    @foreach (var row in audit) { <tr><td>@row.CreatedAtUtc.ToString("g") UTC</td><td>@row.Actor</td><td>@row.Action</td><td>@row.EntityType</td><td>@row.EntityId</td></tr> }
+    </tbody></table> }
+}
+</div>
+@code {
+    private string section = "", title = "", description = "";
+    private string? error;
+    private bool loading;
+    private List<StockEntry> stock = [];
+    private List<BalanceRow> balances = [];
+    private List<AuditEntry> audit = [];
+    protected override void OnInitialized() => Nav.LocationChanged += LocationChanged;
+    private void LocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var target = Nav.ToBaseRelativePath(args.Location).Split('?')[0].Trim('/');
+        if (target is not ("stock" or "reports" or "audit") || target == section) return;
+        _ = InvokeAsync(async () => { await OnParametersSetAsync(); StateHasChanged(); });
+    }
+    public void Dispose() => Nav.LocationChanged -= LocationChanged;
+    protected override async Task OnParametersSetAsync()
+    {
+        section = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+        (title, description) = section switch
+        {
+            "stock" => ("Stock Ledger", "Recorded stock movements for the selected company."),
+            "reports" => ("Trial Balance", "Totals from recorded journals; financial posting is not yet complete."),
+            "audit" => ("Audit Log", "Most recent audit events."),
+            _ => ("Audit Log", "Most recent audit events.")
+        };
+        loading = true;
+        error = null;
+        try
+        {
+            if (section == "stock") stock = await Session.GetAsync<List<StockEntry>>("api/stock");
+            else if (section == "reports") balances = await Session.GetAsync<List<BalanceRow>>("api/reports/trial-balance");
+            else if (section == "audit") audit = await Session.GetAsync<List<AuditEntry>>("api/audit");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { loading = false; }
+    }
+    private sealed record BalanceRow(string AccountName, decimal Debit, decimal Credit, decimal Balance);
+}

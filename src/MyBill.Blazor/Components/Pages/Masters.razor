@@ -1,0 +1,148 @@
+@page "/accounts"
+@page "/parties"
+@page "/items"
+@inject ApiSession Session
+@inject NavigationManager Nav
+@implements IDisposable
+
+<PageTitle>@Title - MyBill</PageTitle>
+<div class="page-head">
+    <div><h1>@Title</h1><p>Records for the selected company. Lists show up to 500 records.</p></div>
+    @if (Session.CanWrite && !editing) { <button class="primary" @onclick="New">Add @Singular</button> }
+</div>
+@if (error is not null) { <div class="error" role="alert">@error</div> }
+@if (notice is not null) { <div class="notice" role="status">@notice</div> }
+@if (editing)
+{
+    <form class="panel data-form" @onsubmit="Save" @onsubmit:preventDefault>
+        <h2>@(isNew ? "Add" : "Edit") @Singular</h2>
+        @if (section == "accounts")
+        {
+            <label>Account code <input required maxlength="40" @bind="account.Code" /></label>
+            <label>Name <input required maxlength="150" @bind="account.Name" /></label>
+            <label>Group <select @bind="account.Group"><option>Assets</option><option>Liabilities</option><option>Capital</option><option>Income</option><option>Expenses</option></select></label>
+            <label>Type <input required maxlength="80" @bind="account.Type" /></label>
+        }
+        else if (section == "parties")
+        {
+            <label>Name <input required maxlength="150" @bind="party.Name" /></label>
+            <label>Type <select @bind="party.Kind"><option>Customer</option><option>Supplier</option><option>Both</option></select></label>
+            <label>GSTIN <input maxlength="15" @bind="party.Gstin" /></label>
+            <label>Phone <input maxlength="30" @bind="party.Phone" /></label>
+            <label>Email <input type="email" maxlength="150" @bind="party.Email" /></label>
+            <label>Credit limit <input type="number" min="0" step="0.01" @bind="party.CreditLimit" /></label>
+        }
+        else
+        {
+            <label>Item code / SKU <input required maxlength="80" @bind="item.Sku" /></label>
+            <label>Name <input required maxlength="150" @bind="item.Name" /></label>
+            <label>Category <input maxlength="80" @bind="item.Category" /></label>
+            <label>Brand <input maxlength="80" @bind="item.Brand" /></label>
+            <label>HSN/SAC <input maxlength="20" @bind="item.HsnSac" /></label>
+            <label>Unit <input required maxlength="20" @bind="item.Unit" /></label>
+            <label>Purchase cost <input type="number" min="0" step="0.01" @bind="item.UnitCost" /></label>
+            <label>GST % <input type="number" min="0" max="100" step="0.01" @bind="item.TaxRate" /></label>
+            <label>Minimum stock <input type="number" min="0" step="0.001" @bind="item.ReorderLevel" /></label>
+            <p>Opening stock is not available until stock-ledger posting is implemented.</p>
+        }
+        <div class="form-actions"><button class="primary" disabled="@busy" type="submit">@(busy ? "Saving..." : "Save")</button><button class="secondary" type="button" @onclick="Cancel">Cancel</button></div>
+    </form>
+}
+<div class="panel table-wrap">
+    <label>Search <input type="search" @bind="search" @bind:event="oninput" placeholder="Search loaded records" /></label>
+    @if (loading) { <p>Loading...</p> }
+    else if (section == "accounts")
+    {
+        <table><thead><tr><th>CODE</th><th>NAME</th><th>GROUP</th><th>TYPE</th><th></th></tr></thead><tbody>
+        @foreach (var row in accounts.Where(x => Matches(x.Code, x.Name, x.Group)))
+        { <tr><td>@row.Code</td><td>@row.Name</td><td>@row.Group</td><td>@row.Type</td><td>@if (Session.CanWrite && !row.IsSystem) { <button class="secondary" @onclick="() => Edit(row)">Edit</button> }</td></tr> }
+        </tbody></table>
+        @if (accounts.Count == 0) { <p>No accounts found.</p> }
+    }
+    else if (section == "parties")
+    {
+        <table><thead><tr><th>NAME</th><th>TYPE</th><th>GSTIN</th><th>PHONE</th><th></th></tr></thead><tbody>
+        @foreach (var row in parties.Where(x => Matches(x.Name, x.Kind, x.Phone)))
+        { <tr><td>@row.Name</td><td>@row.Kind</td><td>@row.Gstin</td><td>@row.Phone</td><td>@if (Session.CanWrite) { <button class="secondary" @onclick="() => Edit(row)">Edit</button> }</td></tr> }
+        </tbody></table>
+        @if (parties.Count == 0) { <p>No parties found. Add a customer or supplier to get started.</p> }
+    }
+    else
+    {
+        <table><thead><tr><th>SKU</th><th>NAME</th><th>CATEGORY</th><th>COST</th><th>GST %</th><th></th></tr></thead><tbody>
+        @foreach (var row in items.Where(x => Matches(x.Sku, x.Name, x.Category)))
+        { <tr><td>@row.Sku</td><td>@row.Name</td><td>@row.Category</td><td>@row.UnitCost.ToString("N2")</td><td>@row.TaxRate</td><td>@if (Session.CanWrite) { <button class="secondary" @onclick="() => Edit(row)">Edit</button> }</td></tr> }
+        </tbody></table>
+        @if (items.Count == 0) { <p>No items found. Add an item to get started.</p> }
+    }
+</div>
+
+@code {
+    private string section = "", search = "";
+    private string? error, notice;
+    private bool editing, isNew, loading, busy;
+    private Account account = new();
+    private Party party = new();
+    private Item item = new();
+    private List<Account> accounts = [];
+    private List<Party> parties = [];
+    private List<Item> items = [];
+    private string Title => section switch { "accounts" => "Chart of Accounts", "parties" => "Parties", _ => "Items" };
+    private string Singular => section switch { "accounts" => "account", "parties" => "party", _ => "item" };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        section = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+        editing = false;
+        search = "";
+        await Load();
+    }
+
+    protected override void OnInitialized() => Nav.LocationChanged += LocationChanged;
+    private void LocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var target = Nav.ToBaseRelativePath(args.Location).Split('?')[0].Trim('/');
+        if (target is not ("accounts" or "parties" or "items") || target == section) return;
+        _ = InvokeAsync(async () => { section = target; editing = false; search = ""; notice = null; await Load(); StateHasChanged(); });
+    }
+    public void Dispose() => Nav.LocationChanged -= LocationChanged;
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            if (section == "accounts") accounts = await Session.GetAsync<List<Account>>("api/accounts");
+            else if (section == "parties") parties = await Session.GetAsync<List<Party>>("api/parties");
+            else items = await Session.GetAsync<List<Item>>("api/items");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private bool Matches(params string[] values) => string.IsNullOrWhiteSpace(search) || values.Any(x => x.Contains(search, StringComparison.OrdinalIgnoreCase));
+    private void New() { account = new(); party = new(); item = new(); editing = isNew = true; notice = error = null; }
+    private void Edit(Account row) { account = new() { Id = row.Id, Code = row.Code, Name = row.Name, Group = row.Group, Type = row.Type, IsSystem = row.IsSystem, CreatedAtUtc = row.CreatedAtUtc }; editing = true; isNew = false; notice = error = null; }
+    private void Edit(Party row) { party = new() { Id = row.Id, Name = row.Name, Kind = row.Kind, LedgerAccountId = row.LedgerAccountId, Gstin = row.Gstin, Phone = row.Phone, Email = row.Email, CreditLimit = row.CreditLimit, OpeningBalance = row.OpeningBalance, CreatedAtUtc = row.CreatedAtUtc }; editing = true; isNew = false; notice = error = null; }
+    private void Edit(Item row) { item = new() { Id = row.Id, Sku = row.Sku, Name = row.Name, Brand = row.Brand, Category = row.Category, HsnSac = row.HsnSac, Unit = row.Unit, TaxRate = row.TaxRate, OpeningStock = row.OpeningStock, UnitCost = row.UnitCost, ReorderLevel = row.ReorderLevel, CreatedAtUtc = row.CreatedAtUtc }; editing = true; isNew = false; notice = error = null; }
+    private void Cancel() { editing = false; error = null; }
+
+    private async Task Save()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            var method = isNew ? HttpMethod.Post : HttpMethod.Put;
+            if (section == "accounts") await Session.SendAsync(method, $"api/accounts/{(isNew ? "" : account.Id)}", account);
+            else if (section == "parties") await Session.SendAsync(method, $"api/parties/{(isNew ? "" : party.Id)}", party);
+            else await Session.SendAsync(method, $"api/items/{(isNew ? "" : item.Id)}", item);
+            editing = false;
+            await Load();
+            if (error is null) notice = $"{Singular} saved.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

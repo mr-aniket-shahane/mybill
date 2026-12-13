@@ -1,0 +1,126 @@
+@page "/users"
+@inject ApiSession Session
+<PageTitle>Users - MyBill</PageTitle>
+<div class="page-head"><div><h1>Users</h1><p>Manage sign-ins for the selected company.</p></div></div>
+@if (Session.Role is not (Roles.GlobalAdmin or Roles.TenantAdmin))
+{
+    <div class="error" role="alert">You do not have permission to manage users.</div>
+}
+else
+{
+    @if (error is not null) { <div class="error" role="alert">@error</div> }
+    @if (notice is not null) { <div class="notice" role="status">@notice</div> }
+    <form class="panel data-form" @onsubmit="Create" @onsubmit:preventDefault>
+        <h2>Add sign-in</h2>
+        <label>Name <input required maxlength="150" @bind="name" /></label>
+        <label>Email <input type="email" required maxlength="254" @bind="email" /></label>
+        <label>Role
+            <select @bind="role">
+                <option value="@Roles.TenantAdmin">Company administrator</option>
+                <option value="@Roles.Accountant">Accountant</option>
+                <option value="@Roles.SalesBilling">Sales and billing</option>
+                <option value="@Roles.StoreInventory">Store and inventory</option>
+                <option value="@Roles.Viewer">Viewer</option>
+                <option value="@Roles.Party">Customer or supplier</option>
+            </select>
+        </label>
+        @if (role == Roles.Party)
+        {
+            <label>Party <select required @bind="partyId"><option value="">Select a party</option>@foreach (var party in parties) { <option value="@party.Id">@party.Name</option> }</select></label>
+            <p>Party sign-ins can view all parties and documents in this company, but cannot edit them.</p>
+        }
+        <label>Initial password <input type="password" required minlength="12" maxlength="256" autocomplete="new-password" @bind="password" /></label>
+        <button class="primary" type="submit" disabled="@busy">Create sign-in</button>
+    </form>
+    @if (resetUser is not null)
+    {
+        <form class="panel data-form" @onsubmit="ResetPassword" @onsubmit:preventDefault>
+            <h2>Reset password for @resetUser.Email</h2>
+            <label>New password <input type="password" required minlength="12" maxlength="256" autocomplete="new-password" @bind="resetPassword" /></label>
+            <div class="form-actions"><button class="primary" type="submit" disabled="@busy">Reset password</button><button class="secondary" type="button" @onclick="CancelReset">Cancel</button></div>
+        </form>
+    }
+    <div class="panel table-wrap">
+        <h2>Company users</h2>
+        @if (loading) { <p>Loading...</p> }
+        else if (users.Count == 0) { <p>No company users found.</p> }
+        else
+        {
+            <table><thead><tr><th>NAME</th><th>EMAIL</th><th>ROLE</th><th>PARTY</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>
+            @foreach (var user in users)
+            {
+                <tr><td>@user.DisplayName</td><td>@user.Email</td><td>@user.Role</td><td>@(parties.FirstOrDefault(p => p.Id == user.PartyId)?.Name ?? "")</td><td>@(user.IsActive ? "Active" : "Inactive")</td>
+                <td><button class="secondary" disabled="@busy" @onclick="() => StartReset(user)">Reset password</button> <button class="secondary" disabled="@busy" @onclick="() => SetStatus(user)">@(user.IsActive ? "Deactivate" : "Activate")</button></td></tr>
+            }
+            </tbody></table>
+        }
+    </div>
+}
+@code {
+    private string name = "", email = "", role = Roles.Viewer, partyId = "", password = "", resetPassword = "";
+    private string? error, notice;
+    private bool busy, loading;
+    private List<UserRow> users = [];
+    private List<Party> parties = [];
+    private UserRow? resetUser;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Role is Roles.GlobalAdmin or Roles.TenantAdmin) await Load();
+    }
+    private async Task Load()
+    {
+        loading = true;
+        try
+        {
+            users = await Session.GetAsync<List<UserRow>>("api/users");
+            parties = await Session.GetAsync<List<Party>>("api/parties");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { loading = false; }
+    }
+    private async Task Create()
+    {
+        busy = true;
+        error = notice = null;
+        try
+        {
+            await Session.SendAsync(HttpMethod.Post, "api/users", new { Email = email, DisplayName = name, Role = role, Password = password, PartyId = role == Roles.Party ? partyId : "" });
+            name = email = partyId = "";
+            await Load();
+            if (error is null) notice = "Sign-in created. Share the password securely.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { password = ""; busy = false; }
+    }
+    private void StartReset(UserRow user) { resetUser = user; resetPassword = ""; error = notice = null; }
+    private void CancelReset() { resetUser = null; resetPassword = ""; }
+    private async Task ResetPassword()
+    {
+        if (resetUser is null) return;
+        busy = true;
+        error = notice = null;
+        try
+        {
+            await Session.SendAsync(HttpMethod.Put, $"api/users/{resetUser.Id}/password", new { Password = resetPassword });
+            CancelReset();
+            notice = "Password reset. Existing sessions are revoked.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { resetPassword = ""; busy = false; }
+    }
+    private async Task SetStatus(UserRow user)
+    {
+        busy = true;
+        error = notice = null;
+        try
+        {
+            await Session.SendAsync(HttpMethod.Put, $"api/users/{user.Id}/status", new { IsActive = !user.IsActive });
+            await Load();
+            if (error is null) notice = "User status updated. Existing sessions are revoked.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { busy = false; }
+    }
+    private sealed record UserRow(string Id, string Email, string DisplayName, string Role, string PartyId, bool IsActive);
+}

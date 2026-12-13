@@ -1,0 +1,61 @@
+@page "/tenants"
+@inject ApiSession Session
+<PageTitle>Companies - MyBill</PageTitle>
+<div class="page-head"><div><h1>Companies</h1><p>Only GlobalAdmin can create companies.</p></div></div>
+@if (Session.Role != Roles.GlobalAdmin)
+{
+    <div class="error" role="alert">You do not have permission to manage companies.</div>
+}
+else
+{
+    @if (error is not null) { <div class="error" role="alert">@error</div> }
+    @if (notice is not null) { <div class="notice" role="status">@notice</div> }
+    <form class="panel data-form" @onsubmit="Create" @onsubmit:preventDefault>
+        <h2>Add company</h2>
+        <label>Company code <input required maxlength="20" pattern="[A-Za-z0-9-]+" @bind="code" /></label>
+        <label>Company name <input required maxlength="150" @bind="name" /></label>
+        <div><button class="primary" type="submit" disabled="@busy">@(busy ? "Creating..." : "Create company")</button></div>
+    </form>
+    <div class="panel table-wrap">
+        <h2>Existing companies</h2>
+        @if (loading) { <p>Loading...</p> }
+        else if (tenants.Count == 0) { <p>No companies found.</p> }
+        else
+        {
+            <table><thead><tr><th>CODE</th><th>NAME</th><th>STATUS</th></tr></thead><tbody>
+            @foreach (var tenant in tenants) { <tr><td>@tenant.Code</td><td>@tenant.Name</td><td>@tenant.Status</td></tr> }
+            </tbody></table>
+        }
+    </div>
+}
+@code {
+    private string code = "", name = "";
+    private string? error, notice;
+    private bool busy, loading;
+    private List<Tenant> tenants = [];
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Role == Roles.GlobalAdmin) await Load();
+    }
+    private async Task Load()
+    {
+        loading = true;
+        try { tenants = await Session.GetAsync<List<Tenant>>("api/tenants"); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { loading = false; }
+    }
+    private async Task Create()
+    {
+        busy = true;
+        error = notice = null;
+        try
+        {
+            await Session.SendAsync(HttpMethod.Post, "api/tenants", new { Code = code.Trim(), Name = name.Trim() });
+            code = name = "";
+            await Load();
+            if (error is null) notice = "Company created. Select Refresh companies above to use it.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

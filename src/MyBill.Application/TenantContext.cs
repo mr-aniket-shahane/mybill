@@ -5,3 +5,4 @@ public sealed record LoginRequest(string Email,string Password);
 public sealed record LoginResponse(string Token,string Role,string TenantId,string DisplayName);
 public sealed record TenantSwitchRequest(string TenantId);
 public sealed record PostDocumentRequest(string? Notes=null);
+public sealed record AllocateNumberRequest(string DocumentCode);

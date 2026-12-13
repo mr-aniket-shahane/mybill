@@ -1,9 +1,0 @@
-@page "/documents"
-@page "/items"
-@page "/accounts"
-@page "/parties"
-@page "/reports"
-@page "/tenants"
-@page "/audit"
-<PageTitle>Workspace · MyBill</PageTitle><div class="page-head"><div><div class="eyebrow">JYOTI ELECTRIC CENTRE · JEC</div><h1>@Heading</h1><p>Manage your tenant's @Heading.ToLowerInvariant() with secure, scoped records.</p></div><button class="primary">＋ Add new</button></div><div class="panel empty"><div class="empty-icon">▤</div><h2>@Heading workspace</h2><p>Connect this screen to the authenticated API to manage live records. All API data access is scoped by the active tenant.</p></div>
-@code { [Inject] NavigationManager Nav {get;set;}=default!; string Heading => Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/') switch {"documents"=>"Sales & Purchase Documents","items"=>"Items & Inventory","accounts"=>"Chart of Accounts","parties"=>"Customers & Suppliers","reports"=>"Accounting Reports","tenants"=>"Tenant Governance","audit"=>"Audit Log",_=>"Workspace"}; }

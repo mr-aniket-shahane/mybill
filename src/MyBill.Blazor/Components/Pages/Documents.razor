@@ -1,0 +1,84 @@
+@page "/documents"
+@inject ApiSession Session
+<PageTitle>Documents - MyBill</PageTitle>
+<div class="page-head"><div><h1>Documents</h1><p>Create drafts. Posting, conversion and payments are not yet available.</p></div>
+@if (Session.CanWrite && !editing) { <button class="primary" @onclick="New">Add draft</button> }</div>
+@if (error is not null) { <div class="error" role="alert">@error</div> }
+@if (notice is not null) { <div class="notice" role="status">@notice</div> }
+@if (editing)
+{
+    <form class="panel data-form" @onsubmit="Save" @onsubmit:preventDefault>
+        <h2>New draft</h2>
+        <label>Document type <select @bind="document.Kind"><option value="Quotation">Quotation</option><option value="SalesInvoice">Sales invoice</option><option value="PurchaseBill">Purchase bill</option></select></label>
+        <label>Date <input type="date" required @bind="document.DocumentDate" @bind:format="yyyy-MM-dd" /></label>
+        <label>Party <select required @bind="document.PartyId"><option value="">Select a party</option>@foreach (var party in parties) { <option value="@party.Id">@party.Name</option> }</select></label>
+        <h2>Line items</h2>
+        @foreach (var line in document.Lines)
+        {
+            <div class="line-grid">
+                <label>Item <select required @bind="line.ItemId"><option value="">Select an item</option>@foreach (var item in items) { <option value="@item.Id">@item.Sku - @item.Name</option> }</select></label>
+                <label>Quantity <input type="number" min="0.001" step="0.001" required @bind="line.Quantity" /></label>
+                <label>Rate <input type="number" min="0" step="0.01" required @bind="line.Rate" /></label>
+                <label>Discount % <input type="number" min="0" max="100" step="0.01" @bind="line.DiscountPercent" /></label>
+                <label>GST % <input type="number" min="0" max="100" step="0.01" @bind="line.TaxRate" /></label>
+                <button type="button" class="secondary" disabled="@(document.Lines.Count == 1)" @onclick="() => document.Lines.Remove(line)">Remove</button>
+            </div>
+        }
+        <button type="button" class="secondary" @onclick="AddLine">Add line</button>
+        <p>Subtotal: @document.Subtotal.ToString("N2") | Tax: @document.TaxTotal.ToString("N2") | Total: @document.Total.ToString("N2")</p>
+        <div class="form-actions"><button class="primary" disabled="@busy" type="submit">@(busy ? "Saving..." : "Save draft")</button><button type="button" class="secondary" @onclick="() => editing = false">Cancel</button></div>
+    </form>
+}
+<div class="panel table-wrap">
+    @if (loading) { <p>Loading...</p> }
+    else if (documents.Count == 0) { <p>No documents found. Add a draft to get started.</p> }
+    else
+    {
+        <table><thead><tr><th>NUMBER</th><th>TYPE</th><th>DATE</th><th>PARTY</th><th>STATUS</th><th>TOTAL</th></tr></thead><tbody>
+        @foreach (var row in documents)
+        { <tr><td>@row.Number</td><td>@row.Kind</td><td>@row.DocumentDate.ToString("d")</td><td>@(parties.FirstOrDefault(p => p.Id == row.PartyId)?.Name ?? row.PartyId)</td><td>@row.Status</td><td>@row.Total.ToString("N2")</td></tr> }
+        </tbody></table><p>Showing up to 500 documents.</p>
+    }
+</div>
+@code {
+    private List<BusinessDocument> documents = [];
+    private List<Party> parties = [];
+    private List<Item> items = [];
+    private BusinessDocument document = new();
+    private bool editing, loading = true, busy;
+    private string? error, notice;
+    protected override async Task OnInitializedAsync() => await Load();
+    private async Task Load()
+    {
+        loading = true;
+        try
+        {
+            documents = await Session.GetAsync<List<BusinessDocument>>("api/documents");
+            parties = await Session.GetAsync<List<Party>>("api/parties");
+            if (Session.Role != Roles.Party) items = await Session.GetAsync<List<Item>>("api/items");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { loading = false; }
+    }
+    private void New() { document = new BusinessDocument(); AddLine(); editing = true; error = notice = null; }
+    private void AddLine() => document.Lines.Add(new DocumentLine { Quantity = 1 });
+    private async Task Save()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            var code = document.Kind switch { "Quotation" => "QUO", "PurchaseBill" => "PUR", _ => "SI" };
+            var allocation = await Session.PostAsync<NumberResult>("api/documents/allocate-number", new { DocumentCode = code });
+            document.Number = allocation.Number;
+            foreach (var line in document.Lines) line.Description = items.First(x => x.Id == line.ItemId).Name;
+            await Session.SendAsync(HttpMethod.Post, "api/documents", document);
+            editing = false;
+            await Load();
+            if (error is null) notice = "Draft saved. No stock or accounting entries have been posted.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { error = ex.Message; }
+        finally { busy = false; }
+    }
+    private sealed record NumberResult(string Number);
+}

@@ -1,70 +1,127 @@
-
 @inherits LayoutComponentBase
+@inject ApiSession Session
+@inject NavigationManager Nav
 
-<div class="shell">
-    <aside class="sidebar">
-        <div class="brand">
-            <span class="brandmark">M</span>
-            <span>my<span class="blue">bill</span></span>
-        </div>
-
-        <div class="nav-label">WORKSPACE</div>
-        <NavLink href="/" Match="NavLinkMatch.All">◫　Overview</NavLink>
-
-        <div class="nav-label">PRE-BILLING</div>
-        <NavLink href="/documents">▤　Quotations & Orders</NavLink>
-
-        <div class="nav-label">BILLING & RETURNS</div>
-        <NavLink href="/documents">▧　Sales Invoices</NavLink>
-        <NavLink href="/documents">▧　Purchase Bills</NavLink>
-        <NavLink href="/documents">↶　Returns & Credit Notes</NavLink>
-
-        <div class="nav-label">INVENTORY</div>
-        <NavLink href="/items">▦　Items & Stock</NavLink>
-        <NavLink href="/items">⇅　Stock Ledger</NavLink>
-
-        <div class="nav-label">ACCOUNTING & REPORTS</div>
-        <NavLink href="/accounts">◎　Chart of Accounts</NavLink>
-        <NavLink href="/parties">♧　Parties</NavLink>
-        <NavLink href="/reports">▥　Financial Reports</NavLink>
-
-        <div class="nav-label">ADMINISTRATION</div>
-        <NavLink href="/tenants">⌂　Tenants</NavLink>
-        <NavLink href="/audit">◷　Audit Log</NavLink>
-
-        <div class="sidebar-bottom">
-            Phase 1 · Multi-tenant<br />
-            <small>mybill.jasptechpulse.com</small>
-        </div>
-    </aside>
-
-    <main>
-        <header class="topbar">
-            <div class="crumb">
-                Workspace <span>/</span> <b>Overview</b>
-            </div>
-
-            <div class="top-actions">
-                <div class="tenant-chip">
-                    ●　JEC <small>Jyoti Electric Centre</small>
-                </div>
-
-                <button class="primary"
-                        @onclick='() => Nav.NavigateTo("/documents")'>
-                    ＋ New Invoice
-                </button>
-
-                <div class="avatar">GA</div>
-            </div>
-        </header>
-
-        <section class="content">
-            @Body
-        </section>
+@if (!Session.IsSignedIn)
+{
+    <main class="signin">
+        <form class="panel signin-card" @onsubmit="Login" @onsubmit:preventDefault>
+            <div class="brand"><span class="brandmark">M</span><span>my<span class="blue">bill</span></span></div>
+            <h1>Sign in</h1>
+            <p>Use your MyBill account to access your company.</p>
+            @if (error is not null) { <div class="error" role="alert">@error</div> }
+            <label>Email <input type="email" required autocomplete="username" @bind="email" /></label>
+            <label>Password <input type="password" required autocomplete="current-password" @bind="password" /></label>
+            <button class="primary" type="submit" disabled="@busy">@(busy ? "Signing in..." : "Sign in")</button>
+        </form>
     </main>
-</div>
+}
+else
+{
+    <div class="shell">
+        <aside class="sidebar">
+            <div class="brand"><span class="brandmark">M</span><span>my<span class="blue">bill</span></span></div>
+            <div class="nav-label">WORKSPACE</div>
+            <NavLink href="/" Match="NavLinkMatch.All">Overview</NavLink>
+            <div class="nav-label">MASTERS</div>
+            @if (Session.Role != Roles.Party) { <NavLink href="/accounts">Chart of Accounts</NavLink> }
+            <NavLink href="/parties">Parties</NavLink>
+            @if (Session.Role != Roles.Party) { <NavLink href="/items">Items</NavLink> }
+            <div class="nav-label">TRANSACTIONS</div>
+            <NavLink href="/documents">Documents</NavLink>
+            @if (Session.Role != Roles.Party)
+            {
+                <NavLink href="/stock">Stock Ledger</NavLink>
+                <div class="nav-label">REPORTS &amp; ADMINISTRATION</div>
+                <NavLink href="/reports">Trial Balance</NavLink>
+                <NavLink href="/audit">Audit Log</NavLink>
+            }
+            @if (Session.Role is Roles.GlobalAdmin or Roles.TenantAdmin) { <NavLink href="/users">Users</NavLink> }
+            @if (Session.Role == Roles.GlobalAdmin) { <NavLink href="/tenants">Tenants</NavLink> }
+        </aside>
+        <main>
+            <header class="topbar">
+                <span>MyBill</span>
+                <div class="top-actions">
+                    @if (Session.Role == Roles.GlobalAdmin)
+                    {
+                        <label>Company
+                            <select value="@Session.TenantId" @onchange="SelectTenant" aria-label="Select company">
+                                <option value="">Select a company</option>
+                                @foreach (var tenant in tenants.Where(t => t.Status == "Active"))
+                                { <option value="@tenant.Id">@tenant.Code - @tenant.Name</option> }
+                            </select>
+                        </label>
+                        <button class="secondary" @onclick="LoadTenants">Refresh companies</button>
+                    }
+                    <span>@Session.DisplayName (@Session.Role)</span>
+                    <a href="/change-password">Change password</a>
+                    <button class="secondary" @onclick="Logout">Sign out</button>
+                </div>
+            </header>
+            <section class="content">
+                @if (error is not null) { <div class="error" role="alert">@error</div> }
+                @if (Session.Role == Roles.GlobalAdmin && string.IsNullOrEmpty(Session.TenantId) && !IsPlatformPage())
+                { <div class="panel"><h1>Select a company</h1><p>Choose an active company above to access its records.</p></div> }
+                else
+                { <div @key="Session.TenantId">@Body</div> }
+            </section>
+        </main>
+    </div>
+}
 
 @code {
-    [Inject]
-    NavigationManager Nav { get; set; } = default!;
+    private string email = "", password = "";
+    private string? error;
+    private bool busy;
+    private List<Tenant> tenants = [];
+    private bool IsPlatformPage()
+    {
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+        return path.Equals("tenants", StringComparison.OrdinalIgnoreCase) || path.Equals("change-password", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task Login()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await Session.LoginAsync(email, password);
+            password = "";
+            if (Session.Role == Roles.GlobalAdmin)
+                tenants = await Session.GetAsync<List<Tenant>>("api/tenants");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            Session.Logout();
+            password = "";
+            error = ex is HttpRequestException or TaskCanceledException ? "Cannot connect to the API. Check that it is running." : ex.Message;
+        }
+        finally { busy = false; }
+    }
+
+    private async Task SelectTenant(ChangeEventArgs args)
+    {
+        var id = args.Value?.ToString();
+        if (string.IsNullOrEmpty(id)) return;
+        try { await Session.SwitchTenantAsync(id); error = null; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        { error = ex.Message; }
+    }
+
+    private async Task LoadTenants()
+    {
+        try { tenants = await Session.GetAsync<List<Tenant>>("api/tenants"); error = null; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        { error = ex.Message; }
+    }
+
+    private void Logout()
+    {
+        Session.Logout();
+        tenants.Clear();
+        error = null;
+        Nav.NavigateTo("/");
+    }
 }

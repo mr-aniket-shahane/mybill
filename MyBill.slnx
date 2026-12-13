@@ -4,4 +4,5 @@
   <Project Path="src/MyBill.Infrastructure/MyBill.Infrastructure.csproj" />
   <Project Path="src/MyBill.Api/MyBill.Api.csproj" />
   <Project Path="src/MyBill.Blazor/MyBill.Blazor.csproj" />
+  <Project Path="tests/MyBill.Tests/MyBill.Tests.csproj" />
 </Solution>
